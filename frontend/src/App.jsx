@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import Leaderboard from './components/Leaderboard.jsx'
 import Profile from './components/Profile.jsx'
 import Repos from './components/Repos.jsx'
+import SavePoster from './components/SavePoster.jsx'
 import SearchForm from './components/SearchForm.jsx'
 import Skyline from './components/Skyline.jsx'
 import Snapshot from './components/Snapshot.jsx'
@@ -31,8 +32,23 @@ export default function App() {
   const activity = useApi(ready ? `/api/activity/${user}?days=${days}` : null)
 
   const onBoard = (name) => board.some((u) => u.toLowerCase() === name.toLowerCase())
-  const addToBoard = (name) => {
-    if (!onBoard(name)) setBoard([...board, name].slice(-MAX_BOARD))
+  const addToBoard = (name) => setBoard((current) => (
+    current.some((u) => u.toLowerCase() === name.toLowerCase()) ? current : [...current, name].slice(-MAX_BOARD)
+  ))
+
+  // A searched user joins the leaderboard once GitHub confirms they exist. Remembering the
+  // search means a refresh or shared link won't re-add someone who was removed.
+  const searched = useRef(null)
+  const loadedName = ready ? profile.data.profile.username : null
+  useEffect(() => {
+    if (!loadedName || loadedName.toLowerCase() !== searched.current) return
+    searched.current = null
+    addToBoard(loadedName)
+  }, [loadedName])
+  const search = (name) => {
+    if (loadedName?.toLowerCase() === name.toLowerCase()) addToBoard(loadedName) // already open
+    else searched.current = name.toLowerCase()
+    openUser(name)
   }
   const openFromBoard = (name) => {
     openUser(name)
@@ -75,11 +91,12 @@ export default function App() {
                 </span>
               ))}
             </h1>
-            <SearchForm key={user} initial={user ?? ''} busy={profile.loading} onSearch={openUser} />
+            <SearchForm key={user} initial={user ?? ''} busy={profile.loading} onSearch={search} />
           </div>
           <figure>
             <Skyline heatmap={heatmap} />
             <figcaption aria-live="polite">{caption}</figcaption>
+            {hasCalendar && <SavePoster key={user} profile={profile.data} activity={activity.data} />}
           </figure>
         </section>
 

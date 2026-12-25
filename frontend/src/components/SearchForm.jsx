@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import { cleanUsername, isValidUsername } from '../lib.js'
 
-const EXAMPLES = ['octocat', 'torvalds', 'bonssss']
-
 export default function SearchForm({ initial, busy, onSearch }) {
   const [value, setValue] = useState(initial)
   const [invalid, setInvalid] = useState(false)
@@ -30,14 +28,8 @@ export default function SearchForm({ initial, busy, onSearch }) {
         />
         <button className="primary" disabled={busy}>{busy ? 'Loading…' : 'Explore'}</button>
       </form>
-      {invalid ? (
+      {invalid && (
         <p className="hint bad" role="alert">Use letters, numbers and single hyphens, up to 39 characters.</p>
-      ) : (
-        <p className="hint">
-          Try {EXAMPLES.map((name) => (
-            <button key={name} type="button" className="link" onClick={() => onSearch(name)}>{name}</button>
-          ))}
-        </p>
       )}
     </div>
   )

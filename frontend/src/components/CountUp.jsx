@@ -8,8 +8,10 @@ export default function CountUp({ value }) {
   const still = useReducedMotion()
 
   useEffect(() => {
+    // Keep the element: stopping the animation fires one last update after React clears the ref.
+    const node = ref.current
     if (value == null || still) {
-      ref.current.textContent = formatNumber(value)
+      node.textContent = formatNumber(value)
       return
     }
     const controls = animate(shown.current, value, {
@@ -17,7 +19,7 @@ export default function CountUp({ value }) {
       ease: 'easeOut',
       onUpdate: (n) => {
         shown.current = n
-        ref.current.textContent = formatNumber(Math.round(n))
+        node.textContent = formatNumber(Math.round(n))
       },
     })
     return () => controls.stop()
