@@ -67,6 +67,8 @@ python web_app.py
 ```
 Open http://localhost:8000 in your browser. Override with `WEB_HOST` / `WEB_PORT` if needed. The page uses the same GitHub API auth/validation helpers as the bot and requires no external assets. Results are cached for 15 minutes to protect unauthenticated GitHub API rate limits (60 core req/hr, 10 search req/min); add a real `GITHUB_TOKEN` in `.env` for higher limits.
 
+With a token, activity numbers come from GitHub's GraphQL API in one or two requests per profile, and commits are counted from the contribution graph. Without one, the app falls back to REST search, which is slower and can overcount commits that were copied into forks.
+
 ### 7. Run the React Dashboard
 A newer dashboard in `frontend/`, built with React, Vite and Motion. It uses the same Flask API as the page above:
 
