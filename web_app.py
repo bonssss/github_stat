@@ -7,14 +7,17 @@ from collections import Counter
 from datetime import date, timedelta
 import requests
 from flask import Flask, jsonify, render_template, request
+import github_graphql
 from github_statbot import github_headers, is_valid_github_username
 
 app = Flask(__name__)
 TIMEOUT = 12
 CACHE_TTL = 900  # 15 minutes, to protect the GitHub API rate limit
+RETRY_TTL = 30  # results with missing numbers are kept only briefly, so blanks fill in soon
 _cache = {}
 _search_cache = {}
 _activity_cache = {}
+_year_cache = {}
 _board_cache = {}
 
 
@@ -48,11 +51,25 @@ def search_count(query: str, headers: dict, search_type: str = 'issues') -> int 
         return None
 
 
+def year_activity(login: str, headers: dict) -> dict | None:
+    """Cached past-year activity from GraphQL. None without a token, or when GitHub can't answer."""
+    if not headers:  # GraphQL doesn't allow anonymous requests
+        return None
+    hit = _year_cache.get(login.lower())
+    if hit and time.time() - hit[0] < CACHE_TTL:
+        return hit[1]
+    since = (date.today() - timedelta(days=365)).isoformat()
+    year = github_graphql.year_activity(login, since, headers)
+    if year is not None:
+        _year_cache[login.lower()] = (time.time(), year)
+    return year
+
+
 def user_data(username: str, with_activity: bool = True, detailed: bool = False) -> dict:
     """Fetch (and cache) profile, repos and past-year activity for a user."""
     key = username.lower()
     cached = _cache.get(key)
-    if cached and time.time() - cached['ts'] < CACHE_TTL \
+    if cached and time.time() - cached['ts'] < cached['ttl'] \
             and (not with_activity or cached['with_activity']) \
             and (not detailed or cached['detailed']):
         return cached['data']
@@ -113,20 +130,29 @@ def user_data(username: str, with_activity: bool = True, detailed: bool = False)
         'merged_prs_year': None,
         'issues_year': None,
     }
-    if with_activity:
+    complete = True
+    if headers and with_activity:
+        detailed = True  # GraphQL returns every number at once
+        year = year_activity(login, headers)
+        complete = year is not None
+        if year:
+            activity.update(commits_year=year['commits'], prs_year=year['prs'],
+                            merged_prs_year=year['merged'], issues_year=year['issues'])
+    elif with_activity:
         activity['commits_year'] = search_count(
             f'author:{login} committer-date:>={since}', headers, 'commits'
         )
         activity['prs_year'] = search_count(
             f'is:pr author:{login} created:>={since}', headers
         )
-    if detailed:
-        activity['merged_prs_year'] = search_count(
-            f'is:pr is:merged author:{login} created:>={since}', headers
-        )
-        activity['issues_year'] = search_count(
-            f'is:issue author:{login} created:>={since}', headers
-        )
+        if detailed:
+            activity['merged_prs_year'] = search_count(
+                f'is:pr is:merged author:{login} created:>={since}', headers
+            )
+            activity['issues_year'] = search_count(
+                f'is:issue author:{login} created:>={since}', headers
+            )
+        complete = activity['commits_year'] is not None and activity['prs_year'] is not None
 
     result = {
         'profile': profile,
@@ -141,6 +167,7 @@ def user_data(username: str, with_activity: bool = True, detailed: bool = False)
 
     _cache[key] = {
         'ts': time.time(),
+        'ttl': CACHE_TTL if complete else RETRY_TTL,
         'data': result,
         'with_activity': with_activity,
         'detailed': detailed,
@@ -195,7 +222,7 @@ def leaderboard():
 
     board_key = (tuple(u.lower() for u in users), metric)
     cached = _board_cache.get(board_key)
-    if cached and time.time() - cached[0] < 300:
+    if cached and time.time() - cached[0] < cached[2]:
         return jsonify(cached[1])
 
     need_activity = metric in ('commits', 'prs')
@@ -234,7 +261,8 @@ def leaderboard():
     for i, entry in enumerate(entries, 1):
         entry['rank'] = i
     result = {'metric': metric, 'entries': entries}
-    _board_cache[board_key] = (time.time(), result)
+    complete = all(sort_key(entry)[0] is False for entry in entries)
+    _board_cache[board_key] = (time.time(), result, 300 if complete else RETRY_TTL)
     return jsonify(result)
 
 
@@ -254,53 +282,22 @@ def parse_contributions(html: str):
     return days, grid
 
 
-def activity_data(username: str, window: int = 30) -> dict:
-    """Commit/PR snapshot for a day window + streaks + 53-week contribution heatmap."""
-    key = (username.lower(), window)
-    hit = _activity_cache.get(key)
-    if hit and time.time() - hit[0] < CACHE_TTL:
-        return hit[1]
-
-    headers = github_headers()
-    base = user_data(username, with_activity=True)
-    login = base['profile']['username']
-    today = date.today()
-    start = today - timedelta(days=window - 1)
-    start_iso = start.isoformat()
-    prev_end = (start - timedelta(days=1)).isoformat()
-    prev_start = (start - timedelta(days=window)).isoformat()
-
-    days, grid = {}, [[0] * 53 for _ in range(7)]
+def scrape_contributions(login: str):
+    """Read the public contribution calendar page; used when GraphQL isn't available."""
     try:
         resp = fetch(f'https://github.com/users/{login}/contributions', {})
         if resp.ok:
-            days, grid = parse_contributions(resp.text)
+            return parse_contributions(resp.text)
     except requests.RequestException:
         pass
+    return {}, [[0] * 53 for _ in range(7)]
 
-    window_levels = [
-        days.get((today - timedelta(days=i)).isoformat(), 0) for i in range(window - 1, -1, -1)
-    ]
-    active_days = sum(1 for v in window_levels if v > 0)
 
-    # Current streak (allow today to be 0 if yesterday was active)
-    offset = 1 if (days.get(today.isoformat(), 0) == 0
-                   and days.get((today - timedelta(days=1)).isoformat(), 0) > 0) else 0
-    streak = 0
-    while days.get((today - timedelta(days=streak + offset)).isoformat(), 0) > 0:
-        streak += 1
-
-    # Best streak across the whole contribution calendar
-    best = cur = 0
-    prev_day = None
-    for d in sorted(days):
-        if days[d] > 0:
-            cur = cur + 1 if prev_day and (date.fromisoformat(d) - date.fromisoformat(prev_day)).days == 1 else 1
-            best = max(best, cur)
-        else:
-            cur = 0
-        prev_day = d
-
+def search_window(login: str, start: date, window: int, headers: dict) -> dict:
+    """Window totals from REST search; used when no GitHub token is configured."""
+    start_iso = start.isoformat()
+    prev_end = (start - timedelta(days=1)).isoformat()
+    prev_start = (start - timedelta(days=window)).isoformat()
     commits = search_count(f'author:{login} committer-date:>={start_iso}', headers, 'commits')
     commits_prev = search_count(
         f'author:{login} committer-date:{prev_start}..{prev_end}', headers, 'commits'
@@ -325,13 +322,79 @@ def activity_data(username: str, window: int = 30) -> dict:
                     repos.add(repo)
     except (requests.RequestException, ValueError, TypeError):
         pass
+    return {
+        'commits': commits,
+        'commits_prev': commits_prev,
+        'prs': prs,
+        'merged': merged,
+        'reviews': reviews,
+        'projects': len(repos) if repos else None,
+        # Search returns at most 100 commits, so a busier window has no reliable daily split.
+        'daily': daily if commits is not None and commits <= 100 else None,
+    }
 
-    if window <= 30 and commits is not None and commits <= 100 and daily:
+
+def activity_data(username: str, window: int = 30) -> dict:
+    """Commit/PR snapshot for a day window + streaks + 53-week contribution heatmap."""
+    key = (username.lower(), window)
+    hit = _activity_cache.get(key)
+    if hit and time.time() - hit[0] < hit[2]:
+        return hit[1]
+
+    headers = github_headers()
+    base = user_data(username, with_activity=True)
+    login = base['profile']['username']
+    today = date.today()
+    start = today - timedelta(days=window - 1)
+
+    year = year_activity(login, headers)
+    if year:
+        days, grid = year['levels'], year['grid']
+    else:
+        days, grid = scrape_contributions(login)
+
+    window_levels = [
+        days.get((today - timedelta(days=i)).isoformat(), 0) for i in range(window - 1, -1, -1)
+    ]
+    active_days = sum(1 for v in window_levels if v > 0)
+
+    # Current streak (allow today to be 0 if yesterday was active)
+    offset = 1 if (days.get(today.isoformat(), 0) == 0
+                   and days.get((today - timedelta(days=1)).isoformat(), 0) > 0) else 0
+    streak = 0
+    while days.get((today - timedelta(days=streak + offset)).isoformat(), 0) > 0:
+        streak += 1
+
+    # Best streak across the whole contribution calendar
+    best = cur = 0
+    prev_day = None
+    for d in sorted(days):
+        if days[d] > 0:
+            cur = cur + 1 if prev_day and (date.fromisoformat(d) - date.fromisoformat(prev_day)).days == 1 else 1
+            best = max(best, cur)
+        else:
+            cur = 0
+        prev_day = d
+
+    if headers:
+        stats = github_graphql.window_activity(login, window, today, headers)
+    else:
+        stats = search_window(login, start, window, headers)
+    complete = stats is not None and (not headers or year is not None)
+    stats = stats or dict.fromkeys(('commits', 'commits_prev', 'prs', 'merged', 'reviews', 'projects'))
+    commits, commits_prev = stats['commits'], stats['commits_prev']
+    daily = stats.get('daily')
+
+    if window <= 30 and daily:
         sparkline = [daily.get((today - timedelta(days=i)).isoformat(), 0)
                      for i in range(window - 1, -1, -1)]
     elif window > 30:
         step = (window + 51) // 52
-        sparkline = [sum(window_levels[i:i + step]) for i in range(0, window, step)]
+        values = window_levels
+        if year:
+            values = [year['counts'].get((today - timedelta(days=i)).isoformat(), 0)
+                      for i in range(window - 1, -1, -1)]
+        sparkline = [sum(values[i:i + step]) for i in range(0, window, step)]
     else:
         sparkline = window_levels
 
@@ -348,10 +411,10 @@ def activity_data(username: str, window: int = 30) -> dict:
         'commits': commits,
         'delta_pct': delta_pct,
         'per_active_day': per_active_day,
-        'prs': prs,
-        'merged': merged,
-        'reviews': reviews,
-        'projects': len(repos) if repos else None,
+        'prs': stats['prs'],
+        'merged': stats['merged'],
+        'reviews': stats['reviews'],
+        'projects': stats['projects'],
         'streak': streak,
         'best_streak': best,
         'active_days': active_days,
@@ -359,7 +422,7 @@ def activity_data(username: str, window: int = 30) -> dict:
         'sparkline': sparkline,
         'heatmap': grid,
     }
-    _activity_cache[key] = (time.time(), result)
+    _activity_cache[key] = (time.time(), result, CACHE_TTL if complete else RETRY_TTL)
     return result
 
 
