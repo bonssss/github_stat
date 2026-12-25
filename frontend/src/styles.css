@@ -121,6 +121,7 @@ dd { font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-num
 .board strong { text-align: right; font-variant-numeric: tabular-nums; }
 .remove { height: 36px; border-radius: 8px; font-size: 20px; color: var(--muted); }
 .remove:hover { background: var(--panel); color: var(--bad); }
+.more { display: block; min-width: 160px; min-height: 44px; margin: 20px auto 0; }
 .add { display: flex; gap: 8px; max-width: 420px; margin-top: 20px; }
 .add input { flex: 1; min-width: 0; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 footer { margin-top: 88px; font-size: 14px; color: var(--muted); }

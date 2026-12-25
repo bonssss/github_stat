@@ -74,7 +74,7 @@ A newer dashboard in `frontend/`, built with React, Vite and Motion. It uses the
 
 - **3D skyline** of a user's last 53 weeks of contributions, which can be saved as a PNG
 - Profile stats and recent activity for 7, 30, 90 or 365 days
-- **Shared leaderboard**: anyone who is searched for joins it, and every visitor sees the same top 20
+- **Shared leaderboard**: anyone who is searched for joins it, and every visitor sees the same ranking, 20 people at a time
 - Shareable links, such as `http://localhost:5173/#octocat`
 - Responsive layout for phones, tablets and desktops
 

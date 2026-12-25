@@ -9,6 +9,7 @@ import Skyline from './components/Skyline.jsx'
 import Snapshot from './components/Snapshot.jsx'
 import { requestJson, useApi, useHashUser } from './lib.js'
 
+const BOARD_PAGE = 20
 const HEADLINE = ['See', 'a', 'year', 'of', 'code', 'take', 'shape']
 
 // Tells the hovered card where the pointer is; CSS draws the glow there.
@@ -24,6 +25,7 @@ export default function App() {
   const [user, openUser] = useHashUser()
   const [days, setDays] = useState(30)
   const [metric, setMetric] = useState('followers')
+  const [boardLimit, setBoardLimit] = useState(BOARD_PAGE)
   const [boardVersion, setBoardVersion] = useState(0) // raised after a change, to load the board again
   const [boardError, setBoardError] = useState(null)
   const [ownerKey, setOwnerKey] = useState('')
@@ -34,7 +36,7 @@ export default function App() {
   const activity = useApi(ready ? `/api/activity/${user}?days=${days}` : null)
 
   // The board lives on the server, so every visitor sees the same one.
-  const query = new URLSearchParams({ metric, user: user ?? '', v: boardVersion })
+  const query = new URLSearchParams({ metric, user: user ?? '', limit: boardLimit, v: boardVersion })
   const board = useApi(`/api/board?${query}`)
 
   async function changeBoard(method, name) {
@@ -143,7 +145,8 @@ export default function App() {
           board={board}
           error={boardError}
           metric={metric}
-          onMetric={setMetric}
+          onMetric={(next) => { setMetric(next); setBoardLimit(BOARD_PAGE) }}
+          onMore={() => setBoardLimit(board.data.entries.length + BOARD_PAGE)}
           ownerKey={ownerKey}
           onOwnerKey={setOwnerKey}
           onAdd={addToBoard}

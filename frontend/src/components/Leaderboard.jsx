@@ -14,7 +14,7 @@ const METRICS = {
 // The owner opens /?manage to get the key field and the remove buttons.
 const MANAGING = new URLSearchParams(window.location.search).has('manage')
 
-export default function Leaderboard({ board, error, metric, onMetric, ownerKey, onOwnerKey, onAdd, onRemove, onOpen }) {
+export default function Leaderboard({ board, error, metric, onMetric, onMore, ownerKey, onOwnerKey, onAdd, onRemove, onOpen }) {
   const [name, setName] = useState('')
   const [invalid, setInvalid] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -74,7 +74,7 @@ export default function Leaderboard({ board, error, metric, onMetric, ownerKey, 
             >
               <span className="rank">{entry.rank}</span>
               <button className="person" onClick={() => onOpen(entry.username)}>
-                {entry.avatar ? <img src={entry.avatar} alt="" width="40" height="40" /> : <i />}
+                {entry.avatar ? <img src={entry.avatar} alt="" width="40" height="40" loading="lazy" /> : <i />}
                 <span><b>{entry.username}</b></span>
               </button>
               <div className="track">
@@ -88,6 +88,9 @@ export default function Leaderboard({ board, error, metric, onMetric, ownerKey, 
           ))}
         </AnimatePresence>
       </ol>
+      {data && data.total > entries.length && (
+        <button className="secondary more" disabled={loading} onClick={onMore}>{loading ? 'Loading…' : 'Show more'}</button>
+      )}
 
       <form className="add" onSubmit={submit}>
         <input
