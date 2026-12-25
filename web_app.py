@@ -1,7 +1,9 @@
 """Local web UI for exploring GitHub stats (shares auth/validation with the Telegram bot)."""
 
 import os
+import re
 import time
+from collections import Counter
 from datetime import date, timedelta
 import requests
 from flask import Flask, jsonify, render_template, request
@@ -12,6 +14,8 @@ TIMEOUT = 12
 CACHE_TTL = 900  # 15 minutes, to protect the GitHub API rate limit
 _cache = {}
 _search_cache = {}
+_activity_cache = {}
+_board_cache = {}
 
 
 def fetch(url: str, headers: dict, params: dict | None = None):
@@ -189,10 +193,16 @@ def leaderboard():
     if not users:
         return jsonify({'error': 'No valid GitHub usernames provided.'}), 400
 
+    board_key = (tuple(u.lower() for u in users), metric)
+    cached = _board_cache.get(board_key)
+    if cached and time.time() - cached[0] < 300:
+        return jsonify(cached[1])
+
+    need_activity = metric in ('commits', 'prs')
     entries = []
     for name in users:
         try:
-            data = user_data(name, with_activity=True)
+            data = user_data(name, with_activity=need_activity)
             a = data['activity']
             p = data['profile']
             entries.append({
@@ -223,7 +233,154 @@ def leaderboard():
     entries.sort(key=sort_key)
     for i, entry in enumerate(entries, 1):
         entry['rank'] = i
-    return jsonify({'metric': metric, 'entries': entries})
+    result = {'metric': metric, 'entries': entries}
+    _board_cache[board_key] = (time.time(), result)
+    return jsonify(result)
+
+
+CONTRIB_CELL = re.compile(
+    r'data-date="(\d{4}-\d{2}-\d{2})"[^>]*id="contribution-day-component-(\d+)-(\d+)"[^>]*data-level="(\d)"'
+)
+
+
+def parse_contributions(html: str):
+    cells = CONTRIB_CELL.findall(html)
+    days = {d: int(level) for d, _, _, level in cells}
+    grid = [[0] * 53 for _ in range(7)]
+    for d, weekday, week, level in cells:
+        w, k = int(weekday), int(week)
+        if 0 <= w < 7 and 0 <= k < 53:
+            grid[w][k] = int(level)
+    return days, grid
+
+
+def activity_data(username: str, window: int = 30) -> dict:
+    """Commit/PR snapshot for a day window + streaks + 53-week contribution heatmap."""
+    key = (username.lower(), window)
+    hit = _activity_cache.get(key)
+    if hit and time.time() - hit[0] < CACHE_TTL:
+        return hit[1]
+
+    headers = github_headers()
+    base = user_data(username, with_activity=True)
+    login = base['profile']['username']
+    today = date.today()
+    start = today - timedelta(days=window - 1)
+    start_iso = start.isoformat()
+    prev_end = (start - timedelta(days=1)).isoformat()
+    prev_start = (start - timedelta(days=window)).isoformat()
+
+    days, grid = {}, [[0] * 53 for _ in range(7)]
+    try:
+        resp = fetch(f'https://github.com/users/{login}/contributions', {})
+        if resp.ok:
+            days, grid = parse_contributions(resp.text)
+    except requests.RequestException:
+        pass
+
+    window_levels = [
+        days.get((today - timedelta(days=i)).isoformat(), 0) for i in range(window - 1, -1, -1)
+    ]
+    active_days = sum(1 for v in window_levels if v > 0)
+
+    # Current streak (allow today to be 0 if yesterday was active)
+    offset = 1 if (days.get(today.isoformat(), 0) == 0
+                   and days.get((today - timedelta(days=1)).isoformat(), 0) > 0) else 0
+    streak = 0
+    while days.get((today - timedelta(days=streak + offset)).isoformat(), 0) > 0:
+        streak += 1
+
+    # Best streak across the whole contribution calendar
+    best = cur = 0
+    prev_day = None
+    for d in sorted(days):
+        if days[d] > 0:
+            cur = cur + 1 if prev_day and (date.fromisoformat(d) - date.fromisoformat(prev_day)).days == 1 else 1
+            best = max(best, cur)
+        else:
+            cur = 0
+        prev_day = d
+
+    commits = search_count(f'author:{login} committer-date:>={start_iso}', headers, 'commits')
+    commits_prev = search_count(
+        f'author:{login} committer-date:{prev_start}..{prev_end}', headers, 'commits'
+    )
+    prs = search_count(f'is:pr author:{login} created:>={start_iso}', headers)
+    merged = search_count(f'is:pr is:merged author:{login} created:>={start_iso}', headers)
+    reviews = search_count(f'is:pr reviewed-by:{login} created:>={start_iso}', headers)
+
+    daily, repos = Counter(), set()
+    try:
+        r = fetch('https://api.github.com/search/commits', headers,
+                  {'q': f'author:{login} committer-date:>={start_iso}', 'per_page': 100})
+        if r.ok and isinstance(r.json(), dict):
+            for item in r.json().get('items', []):
+                if not isinstance(item, dict):
+                    continue
+                dt = ((item.get('commit') or {}).get('committer') or {}).get('date', '')[:10]
+                if dt:
+                    daily[dt] += 1
+                repo = (item.get('repository') or {}).get('name')
+                if repo:
+                    repos.add(repo)
+    except (requests.RequestException, ValueError, TypeError):
+        pass
+
+    if window <= 30 and commits is not None and commits <= 100 and daily:
+        sparkline = [daily.get((today - timedelta(days=i)).isoformat(), 0)
+                     for i in range(window - 1, -1, -1)]
+    elif window > 30:
+        step = (window + 51) // 52
+        sparkline = [sum(window_levels[i:i + step]) for i in range(0, window, step)]
+    else:
+        sparkline = window_levels
+
+    delta_pct = None
+    if commits is not None and commits_prev:
+        delta_pct = round((commits - commits_prev) / commits_prev * 100)
+    per_active_day = round(commits / active_days, 1) if commits is not None and active_days else None
+
+    result = {
+        'username': login,
+        'name': base['profile']['name'],
+        'days': window,
+        'period': f'{start.strftime("%d %b")} – {today.strftime("%d %b %Y")}',
+        'commits': commits,
+        'delta_pct': delta_pct,
+        'per_active_day': per_active_day,
+        'prs': prs,
+        'merged': merged,
+        'reviews': reviews,
+        'projects': len(repos) if repos else None,
+        'streak': streak,
+        'best_streak': best,
+        'active_days': active_days,
+        'commits_year': base['activity'].get('commits_year'),
+        'sparkline': sparkline,
+        'heatmap': grid,
+    }
+    _activity_cache[key] = (time.time(), result)
+    return result
+
+
+@app.get('/api/activity/<username>')
+def activity_stats(username):
+    if not is_valid_github_username(username):
+        return jsonify({'error': 'Invalid GitHub username.'}), 400
+    try:
+        window = int(request.args.get('days', 30))
+    except ValueError:
+        window = 30
+    if window not in (7, 30, 90, 365):
+        window = 30
+    try:
+        return jsonify(activity_data(username, window))
+    except LookupError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except PermissionError as exc:
+        return jsonify({'error': str(exc)}), 429
+    except requests.RequestException as exc:
+        return jsonify({'error': f'Could not reach GitHub API: {exc}'}), 502
 
 
 if __name__ == '__main__':
