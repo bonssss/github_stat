@@ -28,9 +28,9 @@ export default function SearchForm({ initial, busy, onSearch }) {
         />
         <button className="primary" disabled={busy}>{busy ? 'Loading…' : 'Explore'}</button>
       </form>
-      {invalid && (
-        <p className="hint bad" role="alert">Use letters, numbers and single hyphens, up to 39 characters.</p>
-      )}
+      {invalid
+        ? <p className="hint bad" role="alert">Use letters, numbers and single hyphens, up to 39 characters.</p>
+        : <p className="hint">Searching a name adds it to the public leaderboard.</p>}
     </div>
   )
 }

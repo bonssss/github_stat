@@ -1,5 +1,6 @@
 """Local web UI for exploring GitHub stats (shares auth/validation with the Telegram bot)."""
 
+import hmac
 import os
 import re
 import time
@@ -7,6 +8,7 @@ from collections import Counter
 from datetime import date, timedelta
 import requests
 from flask import Flask, jsonify, render_template, request
+import board_store
 import github_graphql
 from github_statbot import github_headers, is_valid_github_username
 
@@ -19,6 +21,20 @@ _search_cache = {}
 _activity_cache = {}
 _year_cache = {}
 _board_cache = {}
+
+# Shared leaderboard
+BOARD_SHOWN = 20
+BOARD_LIMIT = 1000  # keeps the stored list small enough to rank on every request
+BOARD_FRESH = 600  # don't ask GitHub again for someone saved in the last 10 minutes
+BOARD_STALE = 86400  # numbers older than a day are due for a refresh
+METRIC_FIELDS = {
+    'followers': 'followers',
+    'stars': 'total_stars',
+    'commits': 'commits_year',
+    'prs': 'prs_year',
+    'repos': 'public_repos',
+}
+board = board_store.connect()
 
 
 def fetch(url: str, headers: dict, params: dict | None = None):
@@ -264,6 +280,99 @@ def leaderboard():
     complete = all(sort_key(entry)[0] is False for entry in entries)
     _board_cache[board_key] = (time.time(), result, 300 if complete else RETRY_TTL)
     return jsonify(result)
+
+
+def is_owner() -> bool:
+    """True when the request carries the leaderboard owner's key."""
+    key = os.getenv('BOARD_ADMIN_KEY', '')
+    sent = request.headers.get('Authorization', '').removeprefix('Bearer ')
+    return bool(key) and hmac.compare_digest(sent.encode(), key.encode())
+
+
+@app.errorhandler(board_store.StoreError)
+def board_unavailable(exc):
+    return jsonify({'error': str(exc)}), 503
+
+
+@app.get('/api/board')
+def shared_board():
+    """Top of the shared leaderboard, plus the rank of ?user= wherever they stand."""
+    metric = request.args.get('metric', 'followers')
+    if metric not in METRIC_FIELDS:
+        metric = 'followers'
+    field = METRIC_FIELDS[metric]
+    # Highest first; people without a number go last, and ties are alphabetical.
+    people = sorted(board.people(), key=lambda p: (p[field] is None, -(p[field] or 0), p['username'].lower()))
+    for rank, person in enumerate(people, 1):
+        person['rank'] = rank
+    entries = people[:BOARD_SHOWN]
+    viewed = request.args.get('user', '').lower()
+    oldest = min(entries, key=lambda p: p['updated'], default=None)
+    response = jsonify({
+        'metric': metric,
+        'entries': entries,
+        'total': len(people),
+        'viewed': next((p for p in people if p['username'].lower() == viewed), None),
+        # The page asks for this person to be refreshed, so viewing the board stays fast.
+        'stale': oldest['username'] if oldest and time.time() - oldest['updated'] > BOARD_STALE else None,
+        'shared': board.shared,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.post('/api/board/<username>')
+def join_board(username):
+    """Add someone, or refresh their numbers. The numbers always come from GitHub, never the browser."""
+    if not is_valid_github_username(username):
+        return jsonify({'error': 'Invalid GitHub username.'}), 400
+    key = username.lower()
+    saved, blocked, count = board.lookup(key)
+    if blocked:
+        if not is_owner():
+            return jsonify({'error': f'@{username} was removed from the leaderboard by its owner.'}), 403
+        board.unblock(key)
+    if saved and time.time() - saved['updated'] < BOARD_FRESH:
+        return jsonify({'username': saved['username']})
+    if not saved and count >= BOARD_LIMIT:
+        return jsonify({'error': 'The leaderboard is full.'}), 409
+    try:
+        data = user_data(username, with_activity=True, detailed=True)
+    except LookupError as exc:
+        if saved:  # the account was deleted or renamed
+            board.remove(key)
+        return jsonify({'error': str(exc)}), 404
+    except PermissionError as exc:
+        return jsonify({'error': str(exc)}), 429
+    except (requests.RequestException, ValueError, TypeError):
+        return jsonify({'error': 'Could not read this user from GitHub. Try again soon.'}), 502
+
+    profile, activity = data['profile'], data['activity']
+    person = {
+        'username': profile['username'],
+        'avatar': profile['avatar'],
+        'followers': profile['followers'],
+        'public_repos': profile['public_repos'],
+        'total_stars': activity['total_stars'],
+        'commits_year': activity['commits_year'],
+        'prs_year': activity['prs_year'],
+        'updated': int(time.time()),
+    }
+    if saved:  # keep the last known number when GitHub couldn't answer
+        person = {k: saved.get(k) if v is None else v for k, v in person.items()}
+    board.save(key, person)
+    return jsonify({'username': person['username']})
+
+
+@app.delete('/api/board/<username>')
+def leave_board(username):
+    """Owner only: remove someone and keep searches from adding them back."""
+    if not is_owner():
+        return jsonify({'error': 'That owner key is not correct.'}), 403
+    if not is_valid_github_username(username):
+        return jsonify({'error': 'Invalid GitHub username.'}), 400
+    board.block(username.lower())
+    return jsonify({'username': username})
 
 
 CONTRIB_CELL = re.compile(

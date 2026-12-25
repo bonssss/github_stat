@@ -107,14 +107,15 @@ dd { font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-num
 .repos small { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
 .repos small b { color: var(--lime); }
 
-.board li { display: grid; grid-template-columns: 28px minmax(150px, 240px) 1fr 100px 36px; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.board li { display: grid; grid-template-columns: 28px minmax(150px, 240px) 1fr 100px; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.board.managed li { grid-template-columns: 28px minmax(150px, 240px) 1fr 100px 36px; }
+.board .viewed b { color: var(--lime); }
 .rank { font-size: 20px; font-weight: 800; color: var(--muted); }
 .board li:first-child .rank { color: var(--lime); }
 .person { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 0; text-align: left; }
 .person:hover b { color: var(--lime); }
 .person img, .person > i { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--panel); }
 .person span { min-width: 0; overflow-wrap: anywhere; }
-.person small { display: block; color: var(--bad); }
 .track { height: 10px; border-radius: 5px; overflow: hidden; background: var(--panel); }
 .track div { height: 100%; border-radius: 5px; background: var(--lime); }
 .board strong { text-align: right; font-variant-numeric: tabular-nums; }
@@ -137,7 +138,8 @@ footer { margin-top: 88px; font-size: 14px; color: var(--muted); }
   .stats small { display: block; margin: 0; }
   .snapshot { grid-template-columns: 1fr; }
   .block { margin-top: 64px; }
-  .board li { grid-template-columns: 20px 1fr auto 32px; gap: 10px; }
+  .board li { grid-template-columns: 26px 1fr auto; gap: 10px; }
+  .board.managed li { grid-template-columns: 26px 1fr auto 32px; }
   .track { grid-column: 2 / -1; grid-row: 2; height: 6px; margin-bottom: 6px; }
   .segmented { width: 100%; flex-wrap: wrap; }
   .segmented button { flex: 1 0 auto; min-height: 44px; }

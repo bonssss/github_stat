@@ -7,9 +7,8 @@ import SavePoster from './components/SavePoster.jsx'
 import SearchForm from './components/SearchForm.jsx'
 import Skyline from './components/Skyline.jsx'
 import Snapshot from './components/Snapshot.jsx'
-import { useApi, useHashUser, useStoredState } from './lib.js'
+import { requestJson, useApi, useHashUser } from './lib.js'
 
-const MAX_BOARD = 8
 const HEADLINE = ['See', 'a', 'year', 'of', 'code', 'take', 'shape']
 
 // Tells the hovered card where the pointer is; CSS draws the glow there.
@@ -24,20 +23,45 @@ function moveGlow(event) {
 export default function App() {
   const [user, openUser] = useHashUser()
   const [days, setDays] = useState(30)
-  const [board, setBoard] = useStoredState('ghstat_board', ['octocat', 'torvalds', 'bonssss'])
+  const [metric, setMetric] = useState('followers')
+  const [boardVersion, setBoardVersion] = useState(0) // raised after a change, to load the board again
+  const [boardError, setBoardError] = useState(null)
+  const [ownerKey, setOwnerKey] = useState('')
 
   const profile = useApi(user && `/api/user/${user}`)
   const ready = profile.data && !profile.loading
   // Wait for the profile: Flask caches it, so the second call reuses it and saves rate limit.
   const activity = useApi(ready ? `/api/activity/${user}?days=${days}` : null)
 
-  const onBoard = (name) => board.some((u) => u.toLowerCase() === name.toLowerCase())
-  const addToBoard = (name) => setBoard((current) => (
-    current.some((u) => u.toLowerCase() === name.toLowerCase()) ? current : [...current, name].slice(-MAX_BOARD)
-  ))
+  // The board lives on the server, so every visitor sees the same one.
+  const query = new URLSearchParams({ metric, user: user ?? '', v: boardVersion })
+  const board = useApi(`/api/board?${query}`)
+
+  async function changeBoard(method, name) {
+    setBoardError(null)
+    try {
+      const headers = ownerKey ? { Authorization: `Bearer ${ownerKey}` } : {}
+      await requestJson(`/api/board/${name}`, { method, headers })
+      setBoardVersion((v) => v + 1)
+      return true
+    } catch (err) {
+      setBoardError(err.message)
+      return false
+    }
+  }
+  const addToBoard = (name) => changeBoard('POST', name)
+
+  // Numbers are saved when someone is added. Quietly refresh the oldest ones, once per visit each.
+  const refreshed = useRef(new Set())
+  const stale = board.data?.stale
+  useEffect(() => {
+    if (!stale || refreshed.current.has(stale)) return
+    refreshed.current.add(stale)
+    requestJson(`/api/board/${stale}`, { method: 'POST' }).catch(() => {})
+  }, [stale])
 
   // A searched user joins the leaderboard once GitHub confirms they exist. Remembering the
-  // search means a refresh or shared link won't re-add someone who was removed.
+  // search means that opening a shared link doesn't add anyone.
   const searched = useRef(null)
   const loadedName = ready ? profile.data.profile.username : null
   useEffect(() => {
@@ -107,7 +131,7 @@ export default function App() {
             <Profile
               key={profile.data.profile.username}
               data={profile.data}
-              onBoard={onBoard(profile.data.profile.username)}
+              onBoard={board.data?.viewed?.username === loadedName}
               onAdd={addToBoard}
             />
             <Snapshot {...activity} days={days} onDays={setDays} />
@@ -116,13 +140,18 @@ export default function App() {
         )}
 
         <Leaderboard
-          users={board}
+          board={board}
+          error={boardError}
+          metric={metric}
+          onMetric={setMetric}
+          ownerKey={ownerKey}
+          onOwnerKey={setOwnerKey}
           onAdd={addToBoard}
-          onRemove={(name) => setBoard(board.filter((u) => u.toLowerCase() !== name.toLowerCase()))}
+          onRemove={(name) => changeBoard('DELETE', name)}
           onOpen={openFromBoard}
         />
       </main>
-      <footer>Live data from GitHub, cached for up to 15 minutes.</footer>
+      <footer>Profiles are live from GitHub, cached for up to 15 minutes. Leaderboard numbers are saved when someone is added or refreshed.</footer>
     </div>
   )
 }

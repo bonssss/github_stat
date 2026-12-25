@@ -74,7 +74,7 @@ A newer dashboard in `frontend/`, built with React, Vite and Motion. It uses the
 
 - **3D skyline** of a user's last 53 weeks of contributions, which can be saved as a PNG
 - Profile stats and recent activity for 7, 30, 90 or 365 days
-- **Leaderboard** of up to 8 users; anyone you search for is added automatically
+- **Shared leaderboard**: anyone who is searched for joins it, and every visitor sees the same top 20
 - Shareable links, such as `http://localhost:5173/#octocat`
 - Responsive layout for phones, tablets and desktops
 
@@ -95,3 +95,13 @@ npm run dev
 Open http://localhost:5173. Vite forwards `/api` requests to `http://127.0.0.1:8000`; if Flask runs somewhere else, set `API_URL` before `npm run dev`.
 
 `npm run build` creates a production build in `frontend/dist/`. Whatever serves it must also forward `/api` to Flask.
+
+#### Shared leaderboard
+The leaderboard is stored in [Upstash Redis](https://upstash.com/docs/redis/overall/getstarted). Without a database it still works, but the list is temporary and empties when Flask restarts.
+
+| Variable | Purpose |
+|---|---|
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Database address and token. Vercel sets both when you connect Upstash Redis from the project's Storage tab. |
+| `BOARD_ADMIN_KEY` | A long random password that you choose. It lets the owner remove people. |
+
+To remove someone, open the site with `/?manage` at the end of the address, enter the owner key and select × next to their name. Searches can't add them back; to allow them again, add them yourself with the key entered.
