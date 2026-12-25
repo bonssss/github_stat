@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub Stat — Live Profile Explorer</title>
+<style>
+  :root {
+    --bg: #0b1117;
+    --panel: rgba(18, 28, 36, 0.70);
+    --border: rgba(154, 205, 196, 0.14);
+    --accent: #2dd4bf;
+    --accent-deep: #0f9c8e;
+    --accent-warm: #8b9df7;
+    --gold: #f5b942;
+    --cream: #dff5f0;
+    --text: #edf6f4;
+    --muted: #8fa8a5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden; position: relative;
+  }
+  .orbs { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+  .orb { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .32; animation: drift 22s ease-in-out infinite alternate; }
+  .orb.a { width: 480px; height: 480px; background: #0f766e; top: -160px; left: -120px; }
+  .orb.b { width: 420px; height: 420px; background: #1e3a8a; top: 18%; right: -140px; animation-delay: -7s; }
+  .orb.c { width: 360px; height: 360px; background: #b45309; bottom: -140px; left: 28%; animation-delay: -13s; opacity: .2; }
+  @keyframes drift {
+    0%   { transform: translate(0, 0) scale(1); }
+    50%  { transform: translate(60px, -40px) scale(1.12); }
+    100% { transform: translate(-40px, 60px) scale(.94); }
+  }
+  .grid {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .35;
+    background-image: linear-gradient(rgba(154,205,196,.05) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(154,205,196,.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 30%, #000 20%, transparent 100%);
+  }
+  .shell { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 24px 22px 56px; }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 64px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; letter-spacing: .14em; font-size: 15px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    box-shadow: 0 0 22px rgba(45, 212, 191, .35); animation: markPulse 4s ease-in-out infinite;
+  }
+  @keyframes markPulse { 50% { box-shadow: 0 0 34px rgba(139, 157, 247, .45); } }
+  .brand span.accent { color: var(--accent); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px;
+    font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--panel);
+    backdrop-filter: blur(14px); color: var(--muted);
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 12px #34d399; animation: blink 2s infinite; }
+  .pill.error .dot { background: #fb7185; box-shadow: 0 0 12px #fb7185; }
+  @keyframes blink { 50% { opacity: .35; transform: scale(.8); } }
+
+  .hero { text-align: center; animation: rise .7s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+  .eyebrow { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .28em; color: var(--accent); margin-bottom: 18px; text-transform: uppercase; }
+  .eyebrow.small { font-size: 10px; margin-bottom: 6px; }
+  h1 { font-size: clamp(32px, 5.5vw, 56px); line-height: 1.12; font-weight: 800; letter-spacing: -.03em; }
+  .gradient-text {
+    background: linear-gradient(100deg, var(--accent), var(--accent-deep) 55%, var(--accent-warm));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    background-size: 200% auto; animation: shine 6s linear infinite;
+  }
+  @keyframes shine { to { background-position: 200% center; } }
+  .subtitle { color: var(--muted); margin: 16px auto 34px; max-width: 600px; font-size: 15px; line-height: 1.6; }
+
+  .search-box {
+    display: flex; align-items: center; gap: 12px; max-width: 620px; margin: 0 auto;
+    padding: 8px 8px 8px 20px; border-radius: 18px; background: var(--panel);
+    border: 1px solid var(--border); backdrop-filter: blur(18px);
+    box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(224,245,240,.04);
+    transition: border-color .25s, box-shadow .25s;
+  }
+  .search-box:focus-within { border-color: rgba(45, 212, 191, .50); box-shadow: 0 0 0 4px rgba(45, 212, 191, .10), 0 18px 50px rgba(0,0,0,.4); }
+  .search-box svg { flex: none; color: var(--muted); }
+  .search-box input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font-size: 16px; padding: 10px 0; }
+  .search-box input::placeholder { color: #7f9594; }
+  .go-btn {
+    position: relative; overflow: hidden; border: 0; cursor: pointer; color: #071316;
+    font-weight: 800; font-size: 14px; padding: 13px 22px; border-radius: 12px;
+    background: linear-gradient(110deg, var(--accent), #8b9df7);
+    box-shadow: 0 8px 24px rgba(45, 212, 191, .26);
+    transition: transform .18s, box-shadow .18s;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .go-btn::after {
+    content: ""; position: absolute; top: 0; left: -120%; width: 60%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(224,245,240,.45), transparent);
+    transform: skewX(-20deg); animation: sweep 4.5s infinite;
+  }
+  @keyframes sweep { 0%, 60% { left: -120%; } 100% { left: 180%; } }
+  .go-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(45, 212, 191, .42); }
+  .go-btn:active { transform: translateY(0); }
+  .quick { margin-top: 18px; color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  .chip {
+    border: 1px solid var(--border); background: rgba(154,205,196,.06); color: var(--text);
+    padding: 6px 13px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    transition: border-color .2s, background .2s, transform .2s;
+  }
+  .chip:hover { border-color: var(--accent); background: rgba(45,212,191,.12); transform: translateY(-2px); }
+  .recent { margin-top: 16px; text-align: center; font-size: 12px; color: var(--muted); display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+
+  .error-box {
+    max-width: 620px; margin: 28px auto 0; padding: 14px 18px; border-radius: 14px;
+    background: rgba(251, 113, 133, .12); border: 1px solid rgba(251, 113, 133, .35);
+    color: #fda4af; font-size: 14px; animation: shake .45s ease;
+  }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+  .loader { display: flex; flex-direction: column; align-items: center; gap: 18px; margin: 64px auto; color: var(--muted); font-size: 14px; letter-spacing: .04em; }
+  .loader.compact { margin: 24px auto; font-size: 12px; gap: 10px; }
+  .radar { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(45,212,191,.22); position: relative; }
+  .loader.compact .radar { width: 34px; height: 34px; }
+  .radar::before, .radar::after {
+    content: ""; position: absolute; inset: -2px; border-radius: 50%;
+    border: 2px solid transparent; border-top-color: var(--accent); animation: spin 1s linear infinite;
+  }
+  .radar::after { inset: 7px; border-top-color: var(--accent-deep); animation-duration: 1.5s; animation-direction: reverse; }
+  .loader.compact .radar::after { inset: 4px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .results { margin-top: 48px; display: flex; flex-direction: column; gap: 22px; }
+  .glass {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 22px;
+    backdrop-filter: blur(20px); box-shadow: 0 20px 50px rgba(0,0,0,.3), inset 0 1px 0 rgba(224,245,240,.04);
+    position: relative; overflow: hidden;
+  }
+  .glass::before {
+    content: ""; position: absolute; inset: 0 0 auto; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(45,212,191,.55), transparent);
+  }
+  .reveal { animation: cardIn .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0s); }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(22px) scale(.98); } to { opacity: 1; transform: none; } }
+
+  .profile { display: flex; align-items: center; gap: 24px; padding: 28px; flex-wrap: wrap; }
+  .avatar-ring {
+    padding: 3px; border-radius: 50%; flex: none;
+    background: conic-gradient(from 0deg, var(--accent), var(--accent-deep), var(--accent-warm), var(--accent));
+    animation: spin 8s linear infinite; box-shadow: 0 0 30px rgba(45,212,191,.28);
+  }
+  .avatar-ring img {
+    display: block; width: 104px; height: 104px; border-radius: 50%; object-fit: cover;
+    border: 3px solid #111c24; background: #111c24; animation: spin 8s linear infinite reverse;
+  }
+  .profile-info { flex: 1; min-width: 220px; }
+  .profile-name { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+  .handle { color: var(--accent); font-size: 15px; margin-top: 2px; font-weight: 600; }
+  .bio { color: var(--muted); margin-top: 10px; line-height: 1.5; font-size: 14px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .meta span { padding: 4px 10px; border-radius: 999px; background: rgba(154,205,196,.09); border: 1px solid var(--border); }
+  .profile-link {
+    align-self: flex-start; text-decoration: none; color: #071316; font-weight: 800; font-size: 13px;
+    padding: 11px 18px; border-radius: 12px; background: linear-gradient(110deg, var(--accent), #8b9df7);
+    transition: transform .18s, box-shadow .18s; white-space: nowrap;
+  }
+  .profile-link:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(45,212,191,.35); }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+  .stat { padding: 20px; }
+  .stat-label { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .stat-value { font-size: 32px; font-weight: 800; margin-top: 8px; letter-spacing: -.03em;
+    background: linear-gradient(120deg, #fff, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .stat-bar { height: 3px; border-radius: 99px; background: rgba(154,205,196,.10); margin-top: 14px; overflow: hidden; }
+  .stat-bar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-deep)); transition: width 1.1s cubic-bezier(.2,.8,.2,1); }
+
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 2px -6px; }
+  .section-head h2 { font-size: 17px; font-weight: 700; }
+  .tag { font-size: 10px; letter-spacing: .18em; font-weight: 800; color: var(--accent); border: 1px solid rgba(45,212,191,.35); padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
+
+  /* Yearly activity panel */
+  .activity { padding: 24px 26px; }
+  .activity h2 { font-size: 17px; margin-bottom: 4px; }
+  .activity .hint { color: var(--muted); font-size: 12px; margin-bottom: 20px; }
+  .activity-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }
+  .act-item .act-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .act-item .act-label { font-size: 12px; color: var(--muted); }
+  .act-item .act-num { font-size: 20px; font-weight: 800; color: var(--text); }
+  .act-track { height: 7px; border-radius: 99px; background: rgba(154,205,196,.10); margin-top: 10px; overflow: hidden; }
+  .act-fill { height: 100%; width: 0; border-radius: 99px; transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+  .act-fill.c1 { background: linear-gradient(90deg, var(--accent), #8b9df7); box-shadow: 0 0 14px rgba(45,212,191,.45); }
+  .act-fill.c2 { background: linear-gradient(90deg, var(--accent-deep), var(--accent-warm)); box-shadow: 0 0 14px rgba(139,157,247,.45); }
+  .act-fill.c3 { background: linear-gradient(90deg, #34d399, var(--accent)); }
+  .act-fill.c4 { background: linear-gradient(90deg, var(--gold), #fb7185); }
+
+  .repos { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+  .repo { padding: 20px; display: flex; flex-direction: column; gap: 10px; text-decoration: none; color: inherit;
+    transition: transform .22s, border-color .22s, box-shadow .22s; }
+  .repo:hover { transform: translateY(-5px); border-color: rgba(45,212,191,.45); box-shadow: 0 22px 45px rgba(0,0,0,.4), 0 0 24px rgba(45,212,191,.10); }
+  .repo-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 15px; }
+  .repo-title .arrow { color: var(--accent); transition: transform .2s; }
+  .repo:hover .arrow { transform: translate(3px, -3px); }
+  .repo-desc { color: var(--muted); font-size: 13px; line-height: 1.5; flex: 1; }
+  .repo-foot { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); padding-top: 6px; border-top: 1px solid var(--border); }
+  .repo-foot .star { color: var(--gold); }
+  .repo-foot .lang { color: var(--accent); }
+
+  /* Leaderboard */
+  .board { margin-top: 56px; padding: 28px; }
+  .board-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .board-head h2 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+  .board-head p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab {
+    padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border);
+    background: rgba(154,205,196,.05); color: var(--muted); font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: all .2s;
+  }
+  .tab:hover { color: var(--text); border-color: rgba(45,212,191,.4); }
+  .tab.active { color: #071316; background: linear-gradient(110deg, var(--accent), #8b9df7); border-color: transparent; box-shadow: 0 6px 18px rgba(45,212,191,.25); }
+  .add-user { display: flex; gap: 8px; margin: 20px 0 16px; }
+  .add-user input {
+    flex: 1; min-width: 0; background: rgba(8,14,19,.7); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 14px; color: var(--text); outline: 0; font-size: 13px;
+  }
+  .add-user input:focus { border-color: var(--accent); }
+  .add-user button {
+    border: 1px solid rgba(45,212,191,.4); background: rgba(45,212,191,.10); color: var(--accent);
+    font-weight: 700; font-size: 12px; padding: 10px 16px; border-radius: 12px; cursor: pointer;
+    transition: background .2s, transform .2s;
+  }
+  .add-user button:hover { background: rgba(45,212,191,.2); transform: translateY(-1px); }
+  .board-rows { display: flex; flex-direction: column; gap: 10px; }
+  .row {
+    display: grid; grid-template-columns: 38px 40px minmax(110px, 1.2fr) minmax(90px, 2fr) auto;
+    align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px;
+    background: rgba(154,205,196,.04); border: 1px solid var(--border);
+    cursor: pointer; transition: transform .2s, border-color .2s, background .2s;
+  }
+  .row:hover { transform: translateX(4px); border-color: rgba(45,212,191,.4); background: rgba(45,212,191,.06); }
+  .rank { font-size: 17px; font-weight: 800; text-align: center; color: var(--muted); }
+  .rank.top1 { color: #f5b942; text-shadow: 0 0 14px rgba(245,185,66,.45); }
+  .rank.top2 { color: #d7e5e2; }
+  .rank.top3 { color: #f59e6c; }
+  .row img { width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(45,212,191,.35); object-fit: cover; background: #111c24; }
+  .row-user { min-width: 0; }
+  .row-user b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-user span { font-size: 11px; color: var(--muted); }
+  .bar-track { height: 8px; background: rgba(154,205,196,.10); border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-deep)); transition: width 1s cubic-bezier(.2,.8,.2,1); }
+  .row:first-child .bar-fill { background: linear-gradient(90deg, var(--gold), var(--accent-warm)); }
+  .row-val { font-size: 14px; font-weight: 800; min-width: 68px; text-align: right; color: var(--accent); }
+  .board-note { color: var(--muted); font-size: 11px; margin-top: 14px; text-align: right; }
+  footer { text-align: center; margin-top: 54px; font-size: 12px; color: #7f9594; }
+  @media (max-width: 640px) {
+    .topbar { margin-bottom: 40px; }
+    .search-box { flex-wrap: wrap; padding: 10px; }
+    .search-box input { padding: 8px 6px; }
+    .go-btn { width: 100%; justify-content: center; }
+    .profile { padding: 20px; gap: 16px; }
+    .board { padding: 20px; }
+    .row { grid-template-columns: 28px 34px 1fr auto; gap: 10px; padding: 10px; }
+    .bar-track { display: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="orbs"><div class="orb a"></div><div class="orb b"></div><div class="orb c"></div></div>
+  <div class="grid"></div>
+
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0b1117" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+        </div>
+        GITHUB<span class="accent">STAT</span>
+      </div>
+      <div class="pill" id="apiStatus"><span class="dot"></span><span id="apiStatusText">Connecting</span></div>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">Live GitHub Analytics</div>
+      <h1>Explore any <span class="gradient-text">GitHub profile</span><br>in real time</h1>
+      <p class="subtitle">Profile insights, yearly commits &amp; pull requests, top repositories and a live community leaderboard — straight from the GitHub API.</p>
+      <form class="search-box" id="searchForm">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="usernameInput" type="text" placeholder="Enter a GitHub username..." autocomplete="off" spellcheck="false" aria-label="GitHub username">
+        <button class="go-btn" type="submit">Explore <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      </form>
+      <div class="quick">Try:
+        <button class="chip" data-user="octocat">octocat</button>
+        <button class="chip" data-user="torvalds">torvalds</button>
+        <button class="chip" data-user="bonssss">bonssss</button>
+      </div>
+      <div class="recent" id="recent" hidden></div>
+    </section>
+
+    <div class="error-box" id="errorBox" hidden></div>
+
+    <div class="loader" id="loader" hidden>
+      <div class="radar"></div>
+      <div>Fetching live data from GitHub<span class="dots">...</span></div>
+    </div>
+
+    <section class="results" id="results" hidden>
+      <div class="glass profile reveal" id="profileCard"></div>
+      <div class="stats" id="statsGrid"></div>
+      <div class="glass activity reveal" style="--d:.3s" id="activityPanel"></div>
+      <div class="section-head"><h2>Recently updated repositories</h2><span class="tag">TOP 5</span></div>
+      <div class="repos" id="repoGrid"></div>
+    </section>
+
+    <section class="glass board" id="leaderboard">
+      <div class="board-head">
+        <div>
+          <div class="eyebrow small">Community Rankings</div>
+          <h2>Leaderboard</h2>
+          <p>Compare developers across followers, stars and past-year activity.</p>
+        </div>
+        <div class="tabs" id="metricTabs">
+          <button class="tab active" data-metric="followers">Followers</button>
+          <button class="tab" data-metric="stars">Stars</button>
+          <button class="tab" data-metric="commits">Commits / yr</button>
+          <button class="tab" data-metric="prs">PRs / yr</button>
+          <button class="tab" data-metric="repos">Repos</button>
+        </div>
+      </div>
+      <form class="add-user" id="addUserForm">
+        <input id="addUserInput" type="text" placeholder="Add a GitHub username to the leaderboard..." aria-label="Add username to leaderboard">
+        <button type="submit">+ Add to board</button>
+      </form>
+      <div class="board-rows" id="boardRows">
+        <div class="loader compact"><div class="radar"></div><div>Loading rankings...</div></div>
+      </div>
+      <div class="board-note" id="boardNote">Click any row to open that profile · Cached for 15 min</div>
+    </section>
+
+    <footer>Powered by the GitHub public API · GitHub Stat Bot</footer>
+  </div>
+
+<script>
+(() => {
+  const form = document.getElementById('searchForm');
+  const input = document.getElementById('usernameInput');
+  const loader = document.getElementById('loader');
+  const results = document.getElementById('results');
+  const errorBox = document.getElementById('errorBox');
+  const apiStatus = document.getElementById('apiStatus');
+  const apiStatusText = document.getElementById('apiStatusText');
+  const recentEl = document.getElementById('recent');
+  const boardRows = document.getElementById('boardRows');
+  const addForm = document.getElementById('addUserForm');
+  const addInput = document.getElementById('addUserInput');
+  const RECENT_KEY = 'ghstat_recent';
+  const BOARD_KEY = 'ghstat_board';
+  const LABELS = {followers:'Followers', stars:'Total Stars', commits:'Commits (year)', prs:'PRs (year)', repos:'Public Repos'};
+
+  let boardMetric = 'followers';
+  let boardUsers = ['octocat', 'torvalds', 'bonssss'];
+  try {
+    const saved = JSON.parse(localStorage.getItem(BOARD_KEY) || '[]');
+    if (Array.isArray(saved) && saved.length) boardUsers = saved.slice(0, 8);
+  } catch (_) {}
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt = n => n === null || n === undefined ? '—' : Number(n).toLocaleString();
+  const valid = u => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(u);
+
+  function setStatus(text, ok = true) {
+    apiStatusText.textContent = text;
+    apiStatus.classList.toggle('error', !ok);
+  }
+  function animateCount(el, target) {
+    if (target === null || target === undefined) { el.textContent = '—'; return; }
+    const start = performance.now(), dur = 900;
+    function frame(now) {
+      const t = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = fmt(Math.round(target * eased));
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function renderRecent() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (_) {}
+    if (!list.length) { recentEl.hidden = true; return; }
+    recentEl.hidden = false;
+    recentEl.innerHTML = 'Recent: ' + list.map(u =>
+      `<button class="chip" data-user="${esc(u)}">${esc(u)}</button>`).join('');
+  }
+  function saveBoardUsers() { localStorage.setItem(BOARD_KEY, JSON.stringify(boardUsers)); }
+  function addBoardUser(user) {
+    if (!boardUsers.some(u => u.toLowerCase() === user.toLowerCase())) {
+      boardUsers = [...boardUsers, user].slice(-8);
+      saveBoardUsers();
+    }
+  }
+
+  function render(data) {
+    const p = data.profile, a = data.activity || {};
+    const meta = [p.company, p.location, p.joined ? 'Joined ' + p.joined : null].filter(Boolean);
+    document.getElementById('profileCard').innerHTML = `
+      <div class="avatar-ring"><img src="${esc(p.avatar)}" alt="${esc(p.username)} avatar" loading="lazy"></div>
+      <div class="profile-info">
+        <div class="profile-name">${esc(p.name)}</div>
+        <div class="handle">@${esc(p.username)}</div>
+        ${p.bio ? `<p class="bio">${esc(p.bio)}</p>` : ''}
+        ${meta.length ? `<div class="meta">${meta.map(m => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
+      </div>
+      <a class="profile-link" href="${esc(p.profile_url)}" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a>
+    `;
+
+    const cards = [
+      { label: 'Public Repos', value: p.public_repos, width: 82 },
+      { label: 'Followers', value: p.followers, width: 96 },
+      { label: 'Following', value: p.following, width: 58 },
+      { label: 'Total Stars', value: a.total_stars, width: 88 },
+      { label: 'Commits / Year', value: a.commits_year, width: 92 },
+      { label: 'PRs / Year', value: a.prs_year, width: 68 },
+    ];
+    document.getElementById('statsGrid').innerHTML = cards.map((c, i) => `
+      <div class="glass stat reveal" style="--d:${0.06 + i * 0.06}s">
+        <div class="stat-label">${c.label}</div>
+        <div class="stat-value" data-count="${c.value ?? ''}">0</div>
+        <div class="stat-bar"><i data-width="${c.value == null ? 0 : c.width}%"></i></div>
+      </div>
+    `).join('');
+
+    const actRows = [
+      { label: 'Commits (past year)', value: a.commits_year, cls: 'c1' },
+      { label: 'Pull requests opened', value: a.prs_year, cls: 'c2' },
+      { label: 'PRs merged', value: a.merged_prs_year, cls: 'c3' },
+      { label: 'Issues opened', value: a.issues_year, cls: 'c4' },
+    ];
+    const maxAct = Math.max(1, ...actRows.map(r => r.value || 0));
+    document.getElementById('activityPanel').innerHTML = `
+      <h2>Year in review</h2>
+      <p class="hint">GitHub search activity since ${esc(a.since || 'the last 365 days')} · “—” means the API quota was reached</p>
+      <div class="activity-grid">${actRows.map(r => `
+        <div class="act-item">
+          <div class="act-top"><span class="act-label">${r.label}</span><span class="act-num" data-count="${r.value ?? ''}">0</span></div>
+          <div class="act-track"><div class="act-fill ${r.cls}" data-width="${r.value == null ? 0 : Math.max(4, Math.round((r.value / maxAct) * 100))}%"></div></div>
+        </div>`).join('')}
+      </div>
+    `;
+
+    document.getElementById('repoGrid').innerHTML = data.repos.length ? data.repos.map((r, i) => `
+      <a class="glass repo reveal" style="--d:${0.36 + i * 0.07}s" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">
+        <div class="repo-title"><span>📂 ${esc(r.name)}</span><span class="arrow">↗</span></div>
+        <div class="repo-desc">${esc(r.description)}</div>
+        <div class="repo-foot">
+          <span class="star">★ ${fmt(r.stars)}</span>
+          <span class="lang">● ${esc(r.language)}</span>
+          <span>Updated ${esc(r.updated)}</span>
+        </div>
+      </a>
+    `).join('') : '<div class="glass repo reveal">No public repositories found.</div>';
+
+    document.querySelectorAll('[data-count]').forEach(el => {
+      const raw = el.dataset.count;
+      animateCount(el, raw === '' ? null : Number(raw));
+    });
+    requestAnimationFrame(() => document.querySelectorAll('[data-width]').forEach(el => el.style.width = el.dataset.width));
+    if (data.rate_limit_remaining !== null) setStatus(`API LIVE · ${data.rate_limit_remaining} LEFT`);
+  }
+
+  async function loadBoard() {
+    boardRows.innerHTML = '<div class="loader compact"><div class="radar"></div><div>Loading rankings...</div></div>';
+    try {
+      const qs = new URLSearchParams({ users: boardUsers.join(','), metric: boardMetric });
+      const res = await fetch('/api/leaderboard?' + qs);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Leaderboard unavailable');
+      const entries = data.entries || [];
+      const metric = data.metric;
+      const values = entries.map(e => e[metric] ?? 0);
+      const max = Math.max(1, ...values);
+      boardRows.innerHTML = entries.map((e, i) => e.error
+        ? `<div class="row"><span class="rank">${i + 1}</span><span></span><div class="row-user"><b>${esc(e.username)}</b><span>${esc(e.error)}</span></div><div class="bar-track"></div><span class="row-val">—</span></div>`
+        : `<div class="row" data-user="${esc(e.username)}">
+             <span class="rank ${i < 3 ? 'top' + (i + 1) : ''}">${i < 3 ? ['🥇','🥈','🥉'][i] : '#' + (i + 1)}</span>
+             <img src="${esc(e.avatar)}" alt="" loading="lazy">
+             <div class="row-user"><b>${esc(e.username)}</b><span>${esc(LABELS[metric])}</span></div>
+             <div class="bar-track"><div class="bar-fill" data-width="${e[metric] == null ? 0 : Math.max(3, Math.round((e[metric] / max) * 100))}%"></div></div>
+             <span class="row-val">${fmt(e[metric])}</span>
+           </div>`
+      ).join('');
+      requestAnimationFrame(() => document.querySelectorAll('.bar-fill').forEach(el => el.style.width = el.dataset.width));
+    } catch (err) {
+      boardRows.innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
+    }
+  }
+
+  async function lookup(user) {
+    user = user.trim().replace(/^@/, '');
+    if (!valid(user)) {
+      errorBox.textContent = 'Invalid GitHub username. Use letters, numbers and hyphens only (max 39 chars).';
+      errorBox.hidden = false;
+      return;
+    }
+    input.value = user;
+    errorBox.hidden = true;
+    loader.hidden = false;
+    results.hidden = true;
+    try {
+      const res = await fetch('/api/user/' + encodeURIComponent(user));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      render(data);
+      results.hidden = false;
+      addBoardUser(data.profile.username);
+      let recent = [];
+      try { recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (_) {}
+      localStorage.setItem(RECENT_KEY, JSON.stringify(
+        [data.profile.username, ...recent.filter(u => u.toLowerCase() !== data.profile.username.toLowerCase())].slice(0, 6)
+      ));
+      renderRecent();
+      loadBoard();
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.hidden = false;
+      setStatus('API ERROR', false);
+    } finally {
+      loader.hidden = true;
+    }
+  }
+
+  form.addEventListener('submit', e => { e.preventDefault(); lookup(input.value); });
+  addForm.addEventListener('submit', e => { e.preventDefault(); lookup(addInput.value); addInput.value = ''; });
+  document.getElementById('metricTabs').addEventListener('click', e => {
+    const tab = e.target.closest('[data-metric]');
+    if (!tab) return;
+    boardMetric = tab.dataset.metric;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    loadBoard();
+  });
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-user]');
+    if (btn) lookup(btn.dataset.user);
+  });
+
+  fetch('/api/health').then(r => r.ok ? setStatus('API READY') : setStatus('API DOWN', false))
+    .catch(() => setStatus('API DOWN', false));
+  renderRecent();
+  loadBoard();
+})();
+</script>
+</body>
+</html>

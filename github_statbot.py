@@ -11,6 +11,13 @@ TELEGRAM_TOKEN = os.getenv('TELEGRAM_TOKEN')
 if not TELEGRAM_TOKEN:
     raise ValueError("TELEGRAM_TOKEN environment variable is not set.")
 
+def github_headers() -> dict:
+    """Use a GitHub token if configured, otherwise call the public API unauthenticated."""
+    token = os.getenv('GITHUB_TOKEN', '').strip()
+    if not token or token == 'your_github_personal_access_token':
+        return {}
+    return {'Authorization': f'token {token}'}
+
 # Validate GitHub username (alphanumeric and hyphens, max 39 chars)
 def is_valid_github_username(username: str) -> bool:
     pattern = r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$'
@@ -48,7 +55,7 @@ async def get_github_user_info(username: str) -> tuple[str, bool]:
         )
     
     url = f'https://api.github.com/users/{username}'
-    headers = {'Authorization': f'token {os.getenv("GITHUB_TOKEN")}'}
+    headers = github_headers()
     try:
         response = requests.get(url, headers=headers)
         if response.status_code == 403:
@@ -93,7 +100,7 @@ async def get_github_repos(username: str) -> tuple[str, bool]:
         )
     
     url = f'https://api.github.com/users/{username}/repos?per_page=5&sort=updated'
-    headers = {'Authorization': f'token {os.getenv("GITHUB_TOKEN")}'}
+    headers = github_headers()
     try:
         response = requests.get(url, headers=headers)
         if response.status_code == 403:
@@ -219,17 +226,22 @@ def main():
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_username))
     application.add_handler(CallbackQueryHandler(button_callback))
     
-    # Webhook setup
-    port = int(os.getenv('PORT', 8443))
-    webhook_url = f"https://{os.getenv('RENDER_EXTERNAL_HOSTNAME')}/{TELEGRAM_TOKEN}"
-    
-    print(f"Setting webhook to {webhook_url}")
-    application.run_webhook(
-        listen="0.0.0.0",
-        port=port,
-        url_path=TELEGRAM_TOKEN,
-        webhook_url=webhook_url
-    )
+    use_webhook = os.getenv('USE_WEBHOOK', 'false').lower() in ('1', 'true', 'yes')
+    if use_webhook:
+        # Webhook setup (for deployment e.g. Render; set USE_WEBHOOK=true)
+        port = int(os.getenv('PORT', 8443))
+        webhook_url = f"https://{os.getenv('RENDER_EXTERNAL_HOSTNAME')}/{TELEGRAM_TOKEN}"
+
+        print(f"Setting webhook to {webhook_url}")
+        application.run_webhook(
+            listen="0.0.0.0",
+            port=port,
+            url_path=TELEGRAM_TOKEN,
+            webhook_url=webhook_url
+        )
+    else:
+        print("Starting bot in local polling mode")
+        application.run_polling()
 
 if __name__ == '__main__':
     main()

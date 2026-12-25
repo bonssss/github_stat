@@ -40,3 +40,28 @@ TELEGRAM_TOKEN=your_telegram_bot_token
 RENDER_EXTERNAL_HOSTNAME=github-stat.onrender.com
 GITHUB_TOKEN=your_github_personal_access_token
 ```
+
+### 4. Run Locally (Polling)
+No public HTTPS URL or GitHub token is required. If `GITHUB_TOKEN` is unset or left as the placeholder, the bot calls the public GitHub API (60 requests/hour per IP).
+
+```bash
+source venv/bin/activate
+python github_statbot.py
+```
+Then message `@my_github_analytics_bot` on Telegram with a GitHub username, or use `/start`, `/help`, `/repos <username>`, `/quit`.
+
+### 5. Run with Webhooks (e.g. Render)
+Set `USE_WEBHOOK=true` in the environment, along with `RENDER_EXTERNAL_HOSTNAME` and optionally `PORT` (default `8443`), then start `python github_statbot.py`.
+
+### 6. Run the Animated Web UI
+A local animated dashboard for exploring GitHub profiles, past-year activity and community rankings:
+
+- Profile info + stats: public repos, followers, following, total stars
+- **Year in review**: commits in the last 365 days, pull requests opened/merged, issues opened (via GitHub Search API)
+- Top 5 recently updated repositories
+- **Leaderboard**: compare users by followers, stars, commits/year, PRs/year, or repos; add any username to the board
+
+```bash
+python web_app.py
+```
+Open http://localhost:8000 in your browser. Override with `WEB_HOST` / `WEB_PORT` if needed. The page uses the same GitHub API auth/validation helpers as the bot and requires no external assets. Results are cached for 15 minutes to protect unauthenticated GitHub API rate limits (60 core req/hr, 10 search req/min); add a real `GITHUB_TOKEN` in `.env` for higher limits.
