@@ -2,6 +2,13 @@
   "name": "github-stat-frontend",
   "private": true,
   "version": "0.1.0",
+  "description": "Turn any GitHub profile into a 3D skyline of its past year",
+  "homepage": "https://my-githubstat.vercel.app/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bonssss/github_stat.git",
+    "directory": "frontend"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +16,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "motion": "^15.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
