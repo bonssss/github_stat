@@ -18,6 +18,7 @@ A Telegram bot (@github_statbot) that retrieves GitHub user information and thei
 - GitHub Personal Access Token (PAT) with `public_repo` scope
 - Render account (free tier) for deployment
 - Git installed for repository management
+- Node.js 20.19+ or 22.12+ (only for the React dashboard)
 
 ## Setup
 
@@ -65,3 +66,30 @@ A local animated dashboard for exploring GitHub profiles, past-year activity and
 python web_app.py
 ```
 Open http://localhost:8000 in your browser. Override with `WEB_HOST` / `WEB_PORT` if needed. The page uses the same GitHub API auth/validation helpers as the bot and requires no external assets. Results are cached for 15 minutes to protect unauthenticated GitHub API rate limits (60 core req/hr, 10 search req/min); add a real `GITHUB_TOKEN` in `.env` for higher limits.
+
+### 7. Run the React Dashboard
+A newer dashboard in `frontend/`, built with React, Vite and Motion. It uses the same Flask API as the page above:
+
+- **3D skyline** of a user's last 53 weeks of contributions, which can be saved as a PNG
+- Profile stats and recent activity for 7, 30, 90 or 365 days
+- **Leaderboard** of up to 8 users; anyone you search for is added automatically
+- Shareable links, such as `http://localhost:5173/#octocat`
+- Responsive layout for phones, tablets and desktops
+
+Start the Flask API from the project root. It needs `TELEGRAM_TOKEN` to be set, because it shares code with the bot:
+
+```bash
+python web_app.py
+```
+
+Then, in a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Vite forwards `/api` requests to `http://127.0.0.1:8000`; if Flask runs somewhere else, set `API_URL` before `npm run dev`.
+
+`npm run build` creates a production build in `frontend/dist/`. Whatever serves it must also forward `/api` to Flask.

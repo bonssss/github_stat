@@ -57,6 +57,14 @@ function draw(ctx, width, height, heights, angle) {
   }
 }
 
+/** One still frame at full height, for the saved image. */
+export function drawSkyline(ctx, width, height, heatmap) {
+  const heights = Array.from({ length: WEEKS * DAYS }, (_, i) => (
+    HEIGHTS[heatmap[i % DAYS]?.[Math.floor(i / DAYS)] ?? 0]
+  ))
+  draw(ctx, width, height, heights, ANGLE)
+}
+
 /** 3D contribution calendar. With no data it shows a gentle decorative wave. */
 export default function Skyline({ heatmap }) {
   const canvasRef = useRef(null)
