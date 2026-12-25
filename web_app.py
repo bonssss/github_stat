@@ -23,7 +23,7 @@ _year_cache = {}
 _board_cache = {}
 
 # Shared leaderboard
-BOARD_SHOWN = 20
+BOARD_PAGE = 20  # people shown at first, and added by each "Show more"
 BOARD_LIMIT = 1000  # keeps the stored list small enough to rank on every request
 BOARD_FRESH = 600  # don't ask GitHub again for someone saved in the last 10 minutes
 BOARD_STALE = 86400  # numbers older than a day are due for a refresh
@@ -296,16 +296,18 @@ def board_unavailable(exc):
 
 @app.get('/api/board')
 def shared_board():
-    """Top of the shared leaderboard, plus the rank of ?user= wherever they stand."""
+    """The first ?limit= people on the shared leaderboard, plus the rank of ?user= wherever they stand."""
     metric = request.args.get('metric', 'followers')
     if metric not in METRIC_FIELDS:
         metric = 'followers'
     field = METRIC_FIELDS[metric]
+    limit = request.args.get('limit', BOARD_PAGE, type=int)  # the default also covers non-numbers
+    limit = min(max(limit, BOARD_PAGE), BOARD_LIMIT)
     # Highest first; people without a number go last, and ties are alphabetical.
     people = sorted(board.people(), key=lambda p: (p[field] is None, -(p[field] or 0), p['username'].lower()))
     for rank, person in enumerate(people, 1):
         person['rank'] = rank
-    entries = people[:BOARD_SHOWN]
+    entries = people[:limit]
     viewed = request.args.get('user', '').lower()
     oldest = min(entries, key=lambda p: p['updated'], default=None)
     response = jsonify({
